@@ -16,6 +16,23 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// --- FEATURE FLAGS ---
+// Load feature flags and store them in the session to make them globally available.
+// This ensures flags are loaded only once per session.
+if (!isset($_SESSION['feature_flags'])) {
+    $_SESSION['feature_flags'] = require __DIR__ . '/feature_flags.php';
+}
+
+// Helper function to check if a feature is enabled
+function is_feature_enabled($featureName) {
+    // Default to false if flags are not set for some reason
+    if (!isset($_SESSION['feature_flags'])) {
+        return false;
+    }
+    // Return the flag's state, default to false if the specific flag doesn't exist
+    return isset($_SESSION['feature_flags'][$featureName]) && $_SESSION['feature_flags'][$featureName] === true;
+}
+
 // --- CORE HELPER FUNCTIONS ---
 function is_logged_in() {
     return isset($_SESSION['user_id']);

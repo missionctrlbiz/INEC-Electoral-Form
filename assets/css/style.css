@@ -13,3 +13,42 @@
 .sidebar .nav-link.active {
     @apply bg-inec-green text-white;
 }
+
+/* Dark Mode Styles */
+.dark-mode {
+    @apply bg-slate-900 text-slate-300;
+}
+
+.dark-mode header,
+.dark-mode .bg-white {
+    @apply bg-slate-800 border-slate-700;
+}
+
+.dark-mode .text-slate-900 {
+    @apply text-white;
+}
+
+.dark-mode .text-slate-800 {
+    @apply text-slate-100;
+}
+
+.dark-mode .text-slate-600,
+.dark-mode .text-slate-500 {
+    @apply text-slate-400;
+}
+
+.dark-mode .bg-slate-50 {
+    @apply bg-slate-800;
+}
+
+.dark-mode .border-slate-200 {
+    @apply border-slate-700;
+}
+
+.dark-mode .bg-slate-100 {
+    @apply bg-slate-700;
+}
+
+.dark-mode #dark-mode-toggle i {
+    @apply text-yellow-400;
+}

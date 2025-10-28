@@ -57,4 +57,32 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // --- DARK MODE TOGGLE ---
+    const darkModeToggle = document.getElementById('dark-mode-toggle');
+    if (darkModeToggle) {
+        // Function to apply the correct theme and icon
+        const applyTheme = () => {
+            if (localStorage.getItem('darkMode') === 'enabled') {
+                document.body.classList.add('dark-mode');
+                darkModeToggle.innerHTML = '<i class="bi bi-sun-fill text-2xl text-yellow-400"></i>';
+            } else {
+                document.body.classList.remove('dark-mode');
+                darkModeToggle.innerHTML = '<i class="bi bi-moon-stars-fill text-2xl"></i>';
+            }
+        };
+
+        // Check for saved preference on page load
+        applyTheme();
+
+        // Add event listener to the toggle button
+        darkModeToggle.addEventListener('click', () => {
+            if (localStorage.getItem('darkMode') === 'enabled') {
+                localStorage.setItem('darkMode', 'disabled');
+            } else {
+                localStorage.setItem('darkMode', 'enabled');
+            }
+            applyTheme();
+        });
+    }
 });
