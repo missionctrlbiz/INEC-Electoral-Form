@@ -14,6 +14,23 @@ $party_scores_query = $conn->query("SELECT pp.acronym, SUM(ps.score) as total_sc
 $party_data = $party_scores_query ? $party_scores_query->fetch_all(MYSQLI_ASSOC) : [];
 $party_data_json = json_encode($party_data);
 
+// --- NEW: DATA FETCHING FOR STATE RESULTS CHART (only if feature is enabled) ---
+$state_data_json = '[]';
+if (is_feature_enabled('advancedAnalytics')) {
+    $state_results_query = $conn->query("
+        SELECT s.name as state_name, COUNT(r.id) as total_results
+        FROM results r
+        JOIN polling_units pu ON r.polling_unit_id = pu.id
+        JOIN wards w ON pu.ward_id = w.id
+        JOIN lgas l ON w.lga_id = l.id
+        JOIN states s ON l.state_id = s.id
+        GROUP BY s.name
+        ORDER BY total_results DESC
+    ");
+    $state_data = $state_results_query ? $state_results_query->fetch_all(MYSQLI_ASSOC) : [];
+    $state_data_json = json_encode($state_data);
+}
+
 // --- DATA FETCHING FOR RECENT SUBMISSIONS TABLE ---
 $recent_submissions_query = $conn->query("
     SELECT 
@@ -77,10 +94,22 @@ require_once '../includes/admin_header.php';
         <div class="lg:col-span-2 bg-white rounded-xl shadow-lg p-5 border-l-4 border-blue-500"><h4 class="text-gray-500 font-semibold">Total Accredited Voters</h4><p class="text-3xl font-bold mt-1 text-slate-800"><?php echo number_format($total_voters); ?></p></div>
     </div>
 
-    <div id="charts-container" class="grid grid-cols-1 lg:grid-cols-5 gap-6 mt-8" data-chart-data='<?php echo htmlspecialchars($party_data_json, ENT_QUOTES, 'UTF-8'); ?>'>
-        <div class="lg:col-span-3 bg-white rounded-xl shadow-lg p-5"><h3 class="font-display font-bold text-lg mb-4 text-slate-800">Overall Party Results</h3><div class="relative h-64"><canvas id="partyResultsChart"></canvas></div></div>
-        <div class="lg:col-span-2 bg-white rounded-xl shadow-lg p-5"><h3 class="font-display font-bold text-lg mb-4 text-slate-800">Vote Share Distribution</h3><div class="relative h-64"><canvas id="voteShareChart"></canvas></div></div>
+    <?php if (is_feature_enabled('advancedAnalytics')): ?>
+    <div id="charts-container"
+         class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8"
+         data-party-chart-data='<?php echo htmlspecialchars($party_data_json, ENT_QUOTES, 'UTF-8'); ?>'
+         data-state-chart-data='<?php echo htmlspecialchars($state_data_json, ENT_QUOTES, 'UTF-8'); ?>'>
+
+        <div class="bg-white rounded-xl shadow-lg p-5">
+            <h3 class="font-display font-bold text-lg mb-4 text-slate-800">Overall Party Results</h3>
+            <div class="relative h-80"><canvas id="partyResultsChart"></canvas></div>
+        </div>
+        <div class="bg-white rounded-xl shadow-lg p-5">
+            <h3 class="font-display font-bold text-lg mb-4 text-slate-800">Results by State</h3>
+            <div class="relative h-80"><canvas id="stateResultsChart"></canvas></div>
+        </div>
     </div>
+    <?php endif; ?>
 
     <div class="bg-white rounded-xl shadow-lg mt-8">
         <div class="p-5 border-b border-slate-200"><h3 class="font-display font-bold text-lg text-slate-800">Recent Submissions</h3></div>
@@ -175,24 +204,63 @@ require_once '../includes/admin_header.php';
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     // Chart rendering logic
-    const chartsContainer = document.getElementById('charts-container');
-    const barCanvas = document.getElementById('partyResultsChart');
-    const doughnutCanvas = document.getElementById('voteShareChart');
-    if (typeof Chart !== 'undefined' && barCanvas && doughnutCanvas) {
-        try {
-            const chartDataString = chartsContainer.dataset.chartData;
-            if (chartDataString && chartDataString.trim().startsWith('[')) {
-                const partyData = JSON.parse(chartDataString);
-                if (!partyData || partyData.length === 0 || partyData.reduce((sum, item) => sum + item.total_score, 0) === 0) throw new Error("No data");
-                const labels = partyData.map(d => d.acronym);
-                const scores = partyData.map(d => d.total_score);
-                new Chart(barCanvas.getContext('2d'), { type: 'bar', data: { labels, datasets: [{ label: 'Total Votes', data: scores, backgroundColor: 'rgba(0, 106, 78, 0.7)', borderColor: 'rgba(0, 106, 78, 1)', borderWidth: 1 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } } });
-                new Chart(doughnutCanvas.getContext('2d'), { type: 'doughnut', data: { labels, datasets: [{ label: 'Vote Share', data: scores, backgroundColor: ['#006A4E', '#D40028', '#3B82F6', '#F59E0B', '#6D28D9'], hoverOffset: 4 }] }, options: { responsive: true, maintainAspectRatio: false } });
-            } else { throw new Error("Invalid chart data"); }
-        } catch (e) {
-            console.error('Chart Error:', e.message);
-            barCanvas.parentElement.innerHTML = '<p class="text-slate-500 text-center flex items-center justify-center h-full">No party score data available.</p>';
-            doughnutCanvas.parentElement.innerHTML = '<p class="text-slate-500 text-center flex items-center justify-center h-full">No party score data available.</p>';
+    if (typeof Chart !== 'undefined' && document.getElementById('charts-container')) {
+        const chartsContainer = document.getElementById('charts-container');
+
+        // Render Party Results Chart
+        const partyBarCanvas = document.getElementById('partyResultsChart');
+        if (partyBarCanvas) {
+            try {
+                const partyDataString = chartsContainer.dataset.partyChartData;
+                if (!partyDataString || !partyDataString.trim().startsWith('[')) throw new Error("Invalid party data");
+                const partyData = JSON.parse(partyDataString);
+                if (!partyData || partyData.length === 0) throw new Error("No party data");
+
+                new Chart(partyBarCanvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: partyData.map(d => d.acronym),
+                        datasets: [{
+                            label: 'Total Votes',
+                            data: partyData.map(d => d.total_score),
+                            backgroundColor: 'rgba(0, 106, 78, 0.7)',
+                            borderColor: 'rgba(0, 106, 78, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } }
+                });
+            } catch (e) {
+                partyBarCanvas.parentElement.innerHTML = '<p class="text-slate-500 text-center flex items-center justify-center h-full">No party score data available to display.</p>';
+            }
+        }
+
+        // Render State Results Chart
+        const stateBarCanvas = document.getElementById('stateResultsChart');
+        if (stateBarCanvas) {
+            try {
+                const stateDataString = chartsContainer.dataset.stateChartData;
+                if (!stateDataString || !stateDataString.trim().startsWith('[')) throw new Error("Invalid state data");
+                const stateData = JSON.parse(stateDataString);
+                if (!stateData || stateData.length === 0) throw new Error("No state data");
+
+                new Chart(stateBarCanvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: stateData.map(d => d.state_name),
+                        datasets: [{
+                            label: 'Results Submitted',
+                            data: stateData.map(d => d.total_results),
+                            backgroundColor: 'rgba(59, 130, 246, 0.7)',
+                            borderColor: 'rgba(59, 130, 246, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: { x: { beginAtZero: true } }, plugins: { legend: { display: false } } }
+                });
+            } catch (e) {
+                stateBarCanvas.parentElement.innerHTML = '<p class="text-slate-500 text-center flex items-center justify-center h-full">No state result data available to display.</p>';
+            }
         }
     }
 
